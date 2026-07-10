@@ -417,7 +417,870 @@ function createPacingHarness({ game, tick, snapshot, prepareMilestone }) {
 }
 
 
+// ---- realmMapData.js ----
+const realmMapSystem = {
+  id: 'realmMap',
+  owns: ['realm map schema', 'province topology', 'map modes', 'reveal/control hooks'],
+  boundary: 'Realm Map stores location, topology, reveal, ownership/control hooks, and event targets. Economy, population, military, religion, and characters remain owned by existing systems.'
+};
+
+const REALM_MAP_SCHEMA_VERSION = 1;
+
+const REALM_MAP_MODES = [
+  { id: 'terrain', label: 'Terrain', desc: 'Default terrain, fog, roads, and landmarks.' },
+  { id: 'political', label: 'Control', desc: 'Crown land, local polities, disputed influence, and foreign hooks.' },
+  { id: 'roads', label: 'Roads', desc: 'Routes, passes, fords, and future trade paths.' },
+  { id: 'threat', label: 'Threat', desc: 'Visible danger and hidden-risk placeholders.' },
+  { id: 'influence', label: 'Influence', desc: 'Soft control, local powers, and future relationship pressure.' }
+];
+
+const REALM_MAP_FUTURE_MODES = [
+  'loyalty',
+  'unrest',
+  'houses',
+  'claims',
+  'faith',
+  'culture',
+  'economy',
+  'development',
+  'warfronts',
+  'occupation',
+  'devastation',
+  'trade'
+];
+
+const REALM_CONTROL_TYPES = {
+  crown_land: { label: 'Crown land', className: 'control-crown' },
+  local_independent_polity: { label: 'Independent local polity', className: 'control-independent' },
+  vassal: { label: 'Vassal', className: 'control-vassal' },
+  client_state: { label: 'Client state', className: 'control-client' },
+  satellite_state: { label: 'Satellite state', className: 'control-satellite' },
+  puppet_ruler: { label: 'Puppet ruler', className: 'control-puppet' },
+  protectorate: { label: 'Protectorate', className: 'control-protectorate' },
+  tributary: { label: 'Tributary', className: 'control-tributary' },
+  occupied_dependency: { label: 'Occupied dependency', className: 'control-occupied' },
+  disputed_claim: { label: 'Disputed claim', className: 'control-disputed' },
+  contested_sphere: { label: 'Contested sphere', className: 'control-contested' },
+  foreign_guarantee: { label: 'Foreign guarantee', className: 'control-guaranteed' },
+  rival_influence: { label: 'Rival influence', className: 'control-rival' }
+};
+
+const REALM_MAP_BLUEPRINT = {
+  id: 'reach-valley-v1',
+  seed: 'reach-valley-codex-slice-1',
+  name: 'Reach Valley',
+  capitalAreaId: 'reachfold',
+  viewBox: '0 0 100 72',
+  rivers: [
+    { id: 'river-ashrun', name: 'Ashrun River', d: 'M11 3 C19 12 22 22 30 31 C39 41 46 44 54 50 C65 58 74 62 91 69' },
+    { id: 'river-greyford', name: 'Greyford Branch', d: 'M69 8 C70 18 72 27 76 38 C79 46 82 55 89 66' }
+  ],
+  areas: [
+    {
+      id: 'reachfold',
+      name: 'Reachfold',
+      provinceName: 'Heart Meadow',
+      terrain: 'meadow',
+      biome: 'temperate valley',
+      seasonHooks: { spring: 'green fields', summer: 'dry-gold lanes', autumn: 'harvest smoke', winter: 'frosted palisades' },
+      shape: 'M38 31 L50 27 L62 33 L64 45 L54 55 L40 54 L31 44 L33 36 Z',
+      center: { x: 48, y: 42 },
+      capital: true,
+      reveal: 'revealed',
+      control: { type: 'crown_land', realmId: 'reach', influence: { reach: 100 }, sovereignty: ['crown_land'] },
+      threatNotes: ['Low visible threat near the settlement.'],
+      opportunityNotes: ['Future capital districts and roads anchor here.'],
+      futureHooks: {
+        claims: [],
+        houses: ['founding families'],
+        warfronts: [],
+        culture: 'reach-valley',
+        faith: 'local rites',
+        unrest: 0,
+        prosperity: 38,
+        devastation: 0,
+        occupation: null,
+        diplomacy: [],
+        tribute: null,
+        guarantees: []
+      }
+    },
+    {
+      id: 'pineward',
+      name: 'Pineward',
+      provinceName: 'Northwood Fringe',
+      terrain: 'forest',
+      biome: 'cold pinewood',
+      seasonHooks: { spring: 'moss bloom', summer: 'resin shade', autumn: 'red needles', winter: 'snow-dark pines' },
+      shape: 'M15 7 L34 9 L38 24 L29 34 L12 31 L7 17 Z',
+      center: { x: 23, y: 21 },
+      reveal: 'revealed',
+      control: { type: 'local_independent_polity', realmId: 'woodwise', influence: { reach: 25, woodwise: 68 }, sovereignty: ['local_independent_polity'] },
+      threatNotes: ['Wolves and woodwise tolls slow travel.'],
+      opportunityNotes: ['Timber, charcoal, and early scout routes.'],
+      futureHooks: {
+        claims: ['old-forest-rights'],
+        houses: ['woodwise elders'],
+        warfronts: [],
+        culture: 'pine clans',
+        faith: 'grove rites',
+        unrest: 12,
+        prosperity: 24,
+        devastation: 0,
+        occupation: null,
+        diplomacy: ['contact', 'gift', 'forest charter'],
+        tribute: null,
+        guarantees: []
+      }
+    },
+    {
+      id: 'stonefang',
+      name: 'Stonefang Pass',
+      provinceName: 'Western Teeth',
+      terrain: 'mountain',
+      biome: 'high pass',
+      seasonHooks: { spring: 'thaw falls', summer: 'clear scree', autumn: 'cold winds', winter: 'closed pass' },
+      shape: 'M5 38 L23 35 L32 48 L25 65 L7 63 L1 50 Z',
+      center: { x: 17, y: 51 },
+      reveal: 'known',
+      control: { type: 'contested_sphere', realmId: 'none', influence: { reach: 18, emberknife: 28, stoneward: 22 }, sovereignty: ['contested_sphere', 'rival_influence'] },
+      threatNotes: ['Rumored bandit lookouts in the upper pass.'],
+      opportunityNotes: ['Iron signs and a future road cut.'],
+      futureHooks: {
+        claims: ['pass-toll-right'],
+        houses: [],
+        warfronts: ['future western pass front'],
+        culture: 'highland fringe',
+        faith: 'wayside stones',
+        unrest: 18,
+        prosperity: 14,
+        devastation: 4,
+        occupation: null,
+        diplomacy: [],
+        tribute: null,
+        guarantees: []
+      }
+    },
+    {
+      id: 'elderbarrow',
+      name: 'Elder Barrow',
+      provinceName: 'Old Kings Mound',
+      terrain: 'moor',
+      biome: 'mist barrowland',
+      seasonHooks: { spring: 'wet heather', summer: 'droning flies', autumn: 'red grass', winter: 'white fog' },
+      shape: 'M30 6 L47 2 L56 13 L53 26 L39 28 L31 22 Z',
+      center: { x: 43, y: 15 },
+      reveal: 'rumored',
+      control: { type: 'disputed_claim', realmId: 'none', influence: { reach: 12, thornmere: 18 }, sovereignty: ['disputed_claim'] },
+      threatNotes: ['Rumors mention grave robbers and old oaths.'],
+      opportunityNotes: ['Ruins can become knowledge, faith, or legitimacy hooks later.'],
+      futureHooks: {
+        claims: ['buried-king-oath'],
+        houses: ['forgotten barrow line'],
+        warfronts: [],
+        culture: 'old valley',
+        faith: 'ancestral',
+        unrest: 8,
+        prosperity: 6,
+        devastation: 9,
+        occupation: null,
+        diplomacy: [],
+        tribute: null,
+        guarantees: []
+      }
+    },
+    {
+      id: 'greyford',
+      name: 'Greyford Crossing',
+      provinceName: 'Eastern Ford',
+      terrain: 'riverland',
+      biome: 'ford and reeds',
+      seasonHooks: { spring: 'high river', summer: 'reed barges', autumn: 'brown shallows', winter: 'thin ice' },
+      shape: 'M62 28 L80 25 L91 36 L85 50 L70 51 L62 42 Z',
+      center: { x: 76, y: 39 },
+      reveal: 'revealed',
+      control: { type: 'client_state', realmId: 'greyford', influence: { reach: 38, greyford: 52 }, sovereignty: ['client_state', 'foreign_guarantee'] },
+      threatNotes: ['The ford is open, but toll disputes can disrupt trade.'],
+      opportunityNotes: ['Best early neighbor for contact and trade.'],
+      futureHooks: {
+        claims: ['ford-toll'],
+        houses: ['greyford factors'],
+        warfronts: [],
+        culture: 'river traders',
+        faith: 'road shrines',
+        unrest: 10,
+        prosperity: 44,
+        devastation: 0,
+        occupation: null,
+        diplomacy: ['trade', 'envoy', 'guarantee'],
+        tribute: null,
+        guarantees: ['thornmere bridge oath']
+      }
+    },
+    {
+      id: 'moonwell',
+      name: 'Moonwell Grove',
+      provinceName: 'Silver Copse',
+      terrain: 'sacred grove',
+      biome: 'wet woodland',
+      seasonHooks: { spring: 'bright pools', summer: 'fireflies', autumn: 'silver leaves', winter: 'still water' },
+      shape: 'M62 7 L78 5 L86 17 L82 28 L65 27 L58 16 Z',
+      center: { x: 72, y: 17 },
+      reveal: 'known',
+      control: { type: 'protectorate', realmId: 'moonwell', influence: { reach: 20, moonwell: 61 }, sovereignty: ['protectorate'] },
+      threatNotes: ['Hidden details remain behind priestly silence.'],
+      opportunityNotes: ['Shrine sponsorship and faith route hooks.'],
+      futureHooks: {
+        claims: [],
+        houses: ['grove keepers'],
+        warfronts: [],
+        culture: 'grove folk',
+        faith: 'moonwell cult',
+        unrest: 4,
+        prosperity: 19,
+        devastation: 0,
+        occupation: null,
+        diplomacy: ['sponsor shrine', 'send offering'],
+        tribute: 'ritual gifts',
+        guarantees: []
+      }
+    },
+    {
+      id: 'southmere',
+      name: 'Southmere Fields',
+      provinceName: 'Low Grainland',
+      terrain: 'farmland',
+      biome: 'low fields',
+      seasonHooks: { spring: 'wet furrows', summer: 'grain heat', autumn: 'full sheaves', winter: 'black mud' },
+      shape: 'M37 54 L57 52 L69 64 L62 71 L42 71 L31 63 Z',
+      center: { x: 51, y: 63 },
+      reveal: 'known',
+      control: { type: 'tributary', realmId: 'southmere', influence: { reach: 31, southmere: 48 }, sovereignty: ['tributary'] },
+      threatNotes: ['Harvest theft and road pressure possible.'],
+      opportunityNotes: ['Future granary roads and food contracts.'],
+      futureHooks: {
+        claims: ['grain-tithe'],
+        houses: ['southmere reeves'],
+        warfronts: [],
+        culture: 'field villages',
+        faith: 'harvest rites',
+        unrest: 14,
+        prosperity: 36,
+        devastation: 0,
+        occupation: null,
+        diplomacy: ['aid', 'grain bargain'],
+        tribute: 'seasonal grain',
+        guarantees: []
+      }
+    },
+    {
+      id: 'redcap_hollow',
+      name: 'Redcap Hollow',
+      provinceName: 'Bandit Hollow',
+      terrain: 'badland',
+      biome: 'scrub ravine',
+      seasonHooks: { spring: 'thorn bloom', summer: 'dust heat', autumn: 'dry grass', winter: 'hard frost' },
+      shape: 'M70 51 L88 50 L98 61 L95 71 L72 70 L62 63 Z',
+      center: { x: 82, y: 62 },
+      reveal: 'rumored',
+      control: { type: 'rival_influence', realmId: 'emberknife', influence: { reach: 6, emberknife: 74 }, sovereignty: ['rival_influence', 'contested_sphere'] },
+      threatNotes: ['Nearby threat: Emberknife raiders. Hidden camps likely.'],
+      opportunityNotes: ['Patrol and negotiation hooks before any war system.'],
+      futureHooks: {
+        claims: [],
+        houses: [],
+        warfronts: ['future hollow suppression front'],
+        culture: 'ravine outcasts',
+        faith: 'none known',
+        unrest: 42,
+        prosperity: 8,
+        devastation: 12,
+        occupation: null,
+        diplomacy: ['threaten', 'negotiate', 'patrol'],
+        tribute: 'extortion demand',
+        guarantees: []
+      }
+    },
+    {
+      id: 'thornmere',
+      name: 'Thornmere March',
+      provinceName: 'Old Road March',
+      terrain: 'hills',
+      biome: 'thorn hills',
+      seasonHooks: { spring: 'green thorn', summer: 'dust road', autumn: 'red briars', winter: 'ice ruts' },
+      shape: 'M83 10 L98 9 L100 29 L91 39 L80 27 Z',
+      center: { x: 91, y: 24 },
+      reveal: 'rumored',
+      control: { type: 'foreign_guarantee', realmId: 'thornmere', influence: { reach: 9, thornmere: 63 }, sovereignty: ['local_independent_polity', 'foreign_guarantee'] },
+      threatNotes: ['A minor lord watches the ford and old road.'],
+      opportunityNotes: ['Potential diplomacy, guarantee, tribute, or claim pressure later.'],
+      futureHooks: {
+        claims: ['old-road-watch'],
+        houses: ['house thornmere'],
+        warfronts: [],
+        culture: 'marcher',
+        faith: 'court chapel',
+        unrest: 16,
+        prosperity: 31,
+        devastation: 0,
+        occupation: null,
+        diplomacy: ['envoy', 'trade', 'guarantee', 'tribute'],
+        tribute: null,
+        guarantees: ['greyford ford']
+      }
+    }
+  ],
+  roads: [
+    { id: 'road-reach-pineward', name: 'Pineward Track', from: 'reachfold', to: 'pineward', type: 'forest track', status: 'rough', safety: 62, d: 'M44 39 C37 32 31 27 24 22' },
+    { id: 'road-reach-greyford', name: 'Greyford Road', from: 'reachfold', to: 'greyford', type: 'ford road', status: 'open', safety: 74, d: 'M55 42 C62 41 69 40 76 39' },
+    { id: 'road-greyford-thornmere', name: 'Old Thorn Road', from: 'greyford', to: 'thornmere', type: 'march road', status: 'watched', safety: 49, d: 'M80 36 C83 31 87 27 91 24' },
+    { id: 'road-reach-stonefang', name: 'Stonefang Cut', from: 'reachfold', to: 'stonefang', type: 'mountain pass', status: 'dangerous', safety: 35, d: 'M40 45 C32 48 25 51 18 54' }
+  ],
+  localPowers: [
+    {
+      id: 'woodwise_clans',
+      name: 'Woodwise Clans',
+      areaId: 'pineward',
+      type: 'clan',
+      stance: 'wary',
+      traits: ['forest tolls', 'kinsworn', 'hard to tax'],
+      influence: { reach: 25, local: 68 },
+      agenda: 'Keep the old forest rights untouched.',
+      depth: 'shallow',
+      marker: { x: 24, y: 18 },
+      futureHooks: ['leaders', 'grievances', 'forest claims', 'tribute talks']
+    },
+    {
+      id: 'greyford_factors',
+      name: 'Greyford Factors',
+      areaId: 'greyford',
+      type: 'trade post',
+      stance: 'open',
+      traits: ['river tolls', 'merchant kin', 'contract minded'],
+      influence: { reach: 38, local: 52 },
+      agenda: 'Turn safe roads into predictable toll income.',
+      depth: 'shallow',
+      marker: { x: 78, y: 41 },
+      futureHooks: ['trade diplomacy', 'leaders', 'deals', 'guarantees']
+    },
+    {
+      id: 'lord_thornmere',
+      name: 'Lord Aldric of Thornmere',
+      areaId: 'thornmere',
+      type: 'minor lord',
+      stance: 'calculating',
+      traits: ['old claim', 'bridge oath', 'keeps records'],
+      influence: { reach: 9, local: 63 },
+      agenda: 'Keep Greyford dependent on Thornmere protection.',
+      depth: 'shallow',
+      marker: { x: 91, y: 23 },
+      futureHooks: ['house', 'claims', 'diplomacy', 'tribute', 'vassalage']
+    },
+    {
+      id: 'emberknife_camp',
+      name: 'Emberknife Camp',
+      areaId: 'redcap_hollow',
+      type: 'camp',
+      stance: 'hostile',
+      traits: ['raiders', 'hidden lookouts', 'takes tribute'],
+      influence: { reach: 6, local: 74 },
+      agenda: 'Feed on road fear before the valley organizes patrols.',
+      depth: 'shallow',
+      marker: { x: 83, y: 62 },
+      threat: true,
+      futureHooks: ['warfronts', 'patrols', 'negotiation', 'occupation']
+    }
+  ],
+  pointsOfInterest: [
+    {
+      id: 'moonwell_shrine',
+      name: 'Moonwell Shrine',
+      areaId: 'moonwell',
+      type: 'shrine',
+      status: 'rumored blessing',
+      reward: 'faith legitimacy and shrine sponsorship hooks',
+      risk: 'priestly silence hides politics',
+      strategicValue: 'Faith contact and soft-power route.',
+      inspectable: true,
+      futureOwnable: true,
+      marker: { x: 72, y: 16 },
+      futureHooks: ['garrison', 'restoration', 'sponsorship', 'province integration']
+    },
+    {
+      id: 'elder_barrow_ruin',
+      name: 'Elder Barrow Ruin',
+      areaId: 'elderbarrow',
+      type: 'ruin',
+      status: 'rumored',
+      reward: 'knowledge, legitimacy, or ancestral claim hooks',
+      risk: 'grave robbers and oath disputes',
+      strategicValue: 'Old-right claim pressure.',
+      inspectable: true,
+      futureOwnable: true,
+      marker: { x: 43, y: 15 },
+      futureHooks: ['restoration', 'house grants', 'faith conflict']
+    },
+    {
+      id: 'stonefang_iron',
+      name: 'Stonefang Iron Seam',
+      areaId: 'stonefang',
+      type: 'mine',
+      status: 'known signs',
+      reward: 'future tools, steel, and pass-control value',
+      risk: 'dangerous road and rival influence',
+      strategicValue: 'Resource site and military logistics hook.',
+      inspectable: true,
+      futureOwnable: true,
+      marker: { x: 17, y: 52 },
+      futureHooks: ['leasing', 'garrison', 'house grant', 'road building']
+    },
+    {
+      id: 'old_grey_bridge',
+      name: 'Old Grey Bridge',
+      areaId: 'greyford',
+      type: 'bridge',
+      status: 'usable but watched',
+      reward: 'safer trade and road-control hook',
+      risk: 'toll disputes',
+      strategicValue: 'Road chokepoint.',
+      inspectable: true,
+      futureOwnable: false,
+      marker: { x: 80, y: 37 },
+      futureHooks: ['restoration', 'patrol', 'trade route upgrade']
+    },
+    {
+      id: 'redcap_watch',
+      name: 'Redcap Watchfire',
+      areaId: 'redcap_hollow',
+      type: 'camp',
+      status: 'hidden threat',
+      reward: 'future patrol target',
+      risk: 'raiders may watch roads before they are revealed',
+      strategicValue: 'Threat source and event-chain anchor.',
+      inspectable: true,
+      futureOwnable: false,
+      marker: { x: 87, y: 61 },
+      hidden: true,
+      futureHooks: ['patrol', 'negotiation', 'warfront', 'occupation']
+    }
+  ]
+};
+
+
+// ---- realmMap.js ----
+
+const DEFAULT_REVEAL_BY_AREA = Object.fromEntries(
+  REALM_MAP_BLUEPRINT.areas.map(area => [area.id, area.reveal || 'hidden'])
+);
+
+const DEFAULT_CONTROL_BY_AREA = Object.fromEntries(
+  REALM_MAP_BLUEPRINT.areas.map(area => [area.id, cloneRealmMapValue(area.control || {})])
+);
+
+function cloneRealmMapValue(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function normalizeReveal(value, fallback = 'hidden') {
+  return ['hidden', 'rumored', 'known', 'revealed'].includes(value) ? value : fallback;
+}
+
+function getRealmMapMode(id) {
+  return REALM_MAP_MODES.find(mode => mode.id === id) || REALM_MAP_MODES[0];
+}
+
+function createRealmMapState(seed = REALM_MAP_BLUEPRINT.seed) {
+  return {
+    version: REALM_MAP_SCHEMA_VERSION,
+    id: REALM_MAP_BLUEPRINT.id,
+    seed,
+    mapMode: 'terrain',
+    capitalAreaId: REALM_MAP_BLUEPRINT.capitalAreaId,
+    reveal: cloneRealmMapValue(DEFAULT_REVEAL_BY_AREA),
+    control: cloneRealmMapValue(DEFAULT_CONTROL_BY_AREA),
+    flags: {
+      initializedAt: 'realm-map-slice-1'
+    }
+  };
+}
+
+function hydrateRealmMapState(existing = {}, options = {}) {
+  const source = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : {};
+  const base = createRealmMapState(options.seed || source.seed || REALM_MAP_BLUEPRINT.seed);
+  const state = cloneRealmMapValue(source);
+  const hydrated = Object.assign(base, state, {
+    version: REALM_MAP_SCHEMA_VERSION,
+    id: REALM_MAP_BLUEPRINT.id,
+    capitalAreaId: REALM_MAP_BLUEPRINT.capitalAreaId
+  });
+
+  hydrated.mapMode = getRealmMapMode(hydrated.mapMode).id;
+  hydrated.reveal = Object.assign({}, base.reveal, hydrated.reveal || {});
+  Object.entries(DEFAULT_REVEAL_BY_AREA).forEach(([areaId, fallback]) => {
+    hydrated.reveal[areaId] = normalizeReveal(hydrated.reveal[areaId], fallback);
+  });
+
+  hydrated.control = Object.assign({}, base.control, hydrated.control || {});
+  Object.entries(DEFAULT_CONTROL_BY_AREA).forEach(([areaId, fallback]) => {
+    hydrated.control[areaId] = Object.assign({}, cloneRealmMapValue(fallback), hydrated.control[areaId] || {});
+    const type = hydrated.control[areaId].type;
+    if (!REALM_CONTROL_TYPES[type]) hydrated.control[areaId].type = fallback.type || 'local_independent_polity';
+    hydrated.control[areaId].sovereignty = Array.isArray(hydrated.control[areaId].sovereignty)
+      ? hydrated.control[areaId].sovereignty.filter(key => REALM_CONTROL_TYPES[key])
+      : cloneRealmMapValue(fallback.sovereignty || [hydrated.control[areaId].type]);
+  });
+
+  hydrated.flags = Object.assign({}, base.flags, hydrated.flags || {});
+  return hydrated;
+}
+
+function getRealmMapAreas(state = createRealmMapState()) {
+  const safe = hydrateRealmMapState(state);
+  return REALM_MAP_BLUEPRINT.areas.map(area => {
+    const reveal = normalizeReveal(safe.reveal?.[area.id], area.reveal || 'hidden');
+    const control = Object.assign({}, area.control || {}, safe.control?.[area.id] || {});
+    control.sovereignty = Array.isArray(control.sovereignty) && control.sovereignty.length
+      ? control.sovereignty
+      : [control.type || 'local_independent_polity'];
+    return Object.assign({}, cloneRealmMapValue(area), { reveal, control });
+  });
+}
+
+function getRealmMapRoads() {
+  return REALM_MAP_BLUEPRINT.roads.map(cloneRealmMapValue);
+}
+
+function getRealmMapLocalPowers() {
+  return REALM_MAP_BLUEPRINT.localPowers.map(cloneRealmMapValue);
+}
+
+function getRealmMapPois(state = createRealmMapState()) {
+  const safe = hydrateRealmMapState(state);
+  const areaReveal = safe.reveal || {};
+  return REALM_MAP_BLUEPRINT.pointsOfInterest.map(poi => {
+    const reveal = normalizeReveal(areaReveal[poi.areaId], 'hidden');
+    return Object.assign({}, cloneRealmMapValue(poi), { reveal });
+  });
+}
+
+function getRealmMapArea(state, id) {
+  return getRealmMapAreas(state).find(area => area.id === id) || null;
+}
+
+function getRealmMapRoute(id) {
+  return REALM_MAP_BLUEPRINT.roads.find(road => road.id === id) || null;
+}
+
+function getRealmMapLocalPower(id) {
+  return REALM_MAP_BLUEPRINT.localPowers.find(power => power.id === id) || null;
+}
+
+function getRealmMapPoi(state, id) {
+  return getRealmMapPois(state).find(poi => poi.id === id) || null;
+}
+
+function getRealmMapAreaRoutes(areaId) {
+  return REALM_MAP_BLUEPRINT.roads.filter(road => road.from === areaId || road.to === areaId);
+}
+
+function getRealmMapAreaLocalPowers(areaId) {
+  return REALM_MAP_BLUEPRINT.localPowers.filter(power => power.areaId === areaId);
+}
+
+function getRealmMapAreaPois(areaId, state = createRealmMapState()) {
+  return getRealmMapPois(state).filter(poi => poi.areaId === areaId);
+}
+
+function getRealmMapControlLabel(control = {}) {
+  const type = REALM_CONTROL_TYPES[control.type] || REALM_CONTROL_TYPES.local_independent_polity;
+  const layers = Array.isArray(control.sovereignty)
+    ? control.sovereignty.map(key => REALM_CONTROL_TYPES[key]?.label).filter(Boolean)
+    : [];
+  return layers.length ? layers.join(' + ') : type.label;
+}
+
+function getRealmMapStageKey(stageKey = 'thorp') {
+  if (['smallCity', 'mediumCity', 'bigCity'].includes(stageKey)) return 'city';
+  if (['smallTown', 'mediumTown', 'bigTown', 'fortifiedTown'].includes(stageKey)) return 'town';
+  if (['village', 'mediumVillage', 'bigVillage'].includes(stageKey)) return 'village';
+  if (stageKey === 'hamlet') return 'hamlet';
+  return 'thorp';
+}
+
+function getRealmMapCounts(state = createRealmMapState()) {
+  const safe = hydrateRealmMapState(state);
+  const areas = getRealmMapAreas(safe);
+  const powers = getRealmMapLocalPowers();
+  const pois = getRealmMapPois(safe);
+  return {
+    areas: areas.length,
+    roads: REALM_MAP_BLUEPRINT.roads.length,
+    localPowers: powers.length,
+    pointsOfInterest: pois.length,
+    threats: powers.filter(power => power.threat).length + areas.filter(area => /threat|raider|bandit/i.test((area.threatNotes || []).join(' '))).length,
+    rumored: areas.filter(area => area.reveal === 'rumored').length,
+    known: areas.filter(area => area.reveal === 'known').length,
+    revealed: areas.filter(area => area.reveal === 'revealed').length
+  };
+}
+
+function exportRealmMapSnapshot(state = createRealmMapState()) {
+  const safe = hydrateRealmMapState(state);
+  return {
+    version: REALM_MAP_SCHEMA_VERSION,
+    id: safe.id,
+    seed: safe.seed,
+    mapMode: safe.mapMode,
+    capitalAreaId: safe.capitalAreaId,
+    areas: getRealmMapAreas(safe),
+    roads: getRealmMapRoads(),
+    rivers: cloneRealmMapValue(REALM_MAP_BLUEPRINT.rivers),
+    localPowers: getRealmMapLocalPowers(),
+    pointsOfInterest: getRealmMapPois(safe),
+    futureModeHooks: cloneRealmMapValue(REALM_MAP_MODES)
+  };
+}
+
+
+// ---- realmMapRenderer.js ----
+
+
+function realmMapEscape(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function realmMapAttr(value) {
+  return realmMapEscape(value).replace(/\n/g, ' ');
+}
+
+function selectedClass(selection, kind, id) {
+  return selection && selection.kind === kind && selection.id === id ? ' is-selected' : '';
+}
+
+function sovereigntyClasses(control = {}) {
+  const type = REALM_CONTROL_TYPES[control.type]?.className || 'control-independent';
+  const layers = Array.isArray(control.sovereignty)
+    ? control.sovereignty.map(key => REALM_CONTROL_TYPES[key]?.className).filter(Boolean)
+    : [];
+  return [type].concat(layers.map(name => 'layer-' + name)).join(' ');
+}
+
+function terrainClass(terrain) {
+  return 'terrain-' + String(terrain || 'unknown').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+}
+
+function revealLabel(reveal) {
+  if (reveal === 'revealed') return 'Revealed';
+  if (reveal === 'known') return 'Known terrain';
+  if (reveal === 'rumored') return 'Rumored';
+  return 'Hidden';
+}
+
+function areaPath(area, mode, selection) {
+  const controlLabel = getRealmMapControlLabel(area.control);
+  const label = `${area.name}, ${area.terrain}, ${revealLabel(area.reveal)}, ${controlLabel}`;
+  return `
+    <path
+      class="realm-region ${terrainClass(area.terrain)} reveal-${area.reveal} ${sovereigntyClasses(area.control)} mode-${realmMapAttr(mode)}${selectedClass(selection, 'area', area.id)}"
+      d="${realmMapAttr(area.shape)}"
+      data-realm-kind="area"
+      data-realm-id="${realmMapAttr(area.id)}"
+      tabindex="0"
+      role="button"
+      aria-label="${realmMapAttr(label)}"
+    ></path>
+  `;
+}
+
+function routePath(route, selection) {
+  const safety = Number(route.safety) || 0;
+  const risk = safety >= 66 ? 'safe' : safety >= 45 ? 'watched' : 'danger';
+  return `
+    <path
+      class="realm-route route-${risk}${selectedClass(selection, 'route', route.id)}"
+      d="${realmMapAttr(route.d)}"
+      data-realm-kind="route"
+      data-realm-id="${realmMapAttr(route.id)}"
+      tabindex="0"
+      role="button"
+      aria-label="${realmMapAttr(route.name + ', ' + route.type + ', ' + route.status)}"
+    ></path>
+  `;
+}
+
+function riverPath(river) {
+  return `<path class="realm-river" d="${realmMapAttr(river.d)}" aria-label="${realmMapAttr(river.name)}"></path>`;
+}
+
+function localPowerMarker(power, selection) {
+  const x = power.marker?.x || 0;
+  const y = power.marker?.y || 0;
+  const label = `${power.name}, ${power.type}, stance ${power.stance}`;
+  return `
+    <g
+      class="realm-marker local-power-marker stance-${realmMapAttr(power.stance)}${power.threat ? ' marker-threat' : ''}${selectedClass(selection, 'power', power.id)}"
+      data-realm-kind="power"
+      data-realm-id="${realmMapAttr(power.id)}"
+      tabindex="0"
+      role="button"
+      aria-label="${realmMapAttr(label)}"
+    >
+      <rect x="${x - 2.9}" y="${y - 2.9}" width="5.8" height="5.8" rx="0.7"></rect>
+      <text x="${x}" y="${y + 1.4}">${power.threat ? '!' : 'P'}</text>
+    </g>
+  `;
+}
+
+function poiMarker(poi, selection) {
+  const x = poi.marker?.x || 0;
+  const y = poi.marker?.y || 0;
+  const obscured = poi.hidden && poi.reveal !== 'revealed';
+  const label = obscured ? `Rumored site in ${poi.areaId}` : `${poi.name}, ${poi.type}, ${poi.status}`;
+  const glyph = obscured ? '?' : ({ ruin: 'R', shrine: 'S', mine: 'M', bridge: 'B', camp: '!' }[poi.type] || '*');
+  return `
+    <g
+      class="realm-marker poi-marker poi-${realmMapAttr(poi.type)} reveal-${realmMapAttr(poi.reveal)}${obscured ? ' marker-obscured' : ''}${selectedClass(selection, 'poi', poi.id)}"
+      data-realm-kind="poi"
+      data-realm-id="${realmMapAttr(poi.id)}"
+      tabindex="0"
+      role="button"
+      aria-label="${realmMapAttr(label)}"
+    >
+      <circle cx="${x}" cy="${y}" r="3"></circle>
+      <text x="${x}" y="${y + 1.35}">${glyph}</text>
+    </g>
+  `;
+}
+
+function capitalBuilding(x, y, w, h, roof = 'hut') {
+  const roofPath = roof === 'tower'
+    ? `M${x - 0.7} ${y} L${x + w / 2} ${y - 4.2} L${x + w + 0.7} ${y} Z`
+    : `M${x - 1} ${y} L${x + w / 2} ${y - 3.2} L${x + w + 1} ${y} Z`;
+  return `
+    <path class="capital-roof" d="${roofPath}"></path>
+    <rect class="capital-wall" x="${x}" y="${y}" width="${w}" height="${h}"></rect>
+  `;
+}
+
+function capitalSettlementMarkup(area, stageKey, selection) {
+  const x = area.center.x;
+  const y = area.center.y;
+  const stage = getRealmMapStageKey(stageKey);
+  const buildings = {
+    thorp: capitalBuilding(x - 4, y - 1, 6, 4),
+    hamlet: capitalBuilding(x - 7, y - 2, 5, 4) + capitalBuilding(x + 1, y - 3, 6, 5),
+    village: capitalBuilding(x - 8, y - 3, 5, 4) + capitalBuilding(x - 1, y - 5, 7, 6, 'tower') + capitalBuilding(x + 7, y - 2, 5, 4),
+    town: `<path class="capital-palisade" d="M${x - 13} ${y + 5} L${x + 14} ${y + 5} L${x + 13} ${y + 8} L${x - 12} ${y + 8} Z"></path>` +
+      capitalBuilding(x - 10, y - 3, 5, 5) + capitalBuilding(x - 3, y - 7, 7, 8, 'tower') + capitalBuilding(x + 6, y - 4, 6, 6),
+    city: `<path class="capital-palisade" d="M${x - 15} ${y + 5} L${x + 16} ${y + 5} L${x + 15} ${y + 9} L${x - 14} ${y + 9} Z"></path>` +
+      capitalBuilding(x - 13, y - 2, 5, 5) + capitalBuilding(x - 6, y - 7, 6, 9, 'tower') + capitalBuilding(x + 2, y - 10, 8, 12, 'tower') + capitalBuilding(x + 11, y - 4, 5, 6)
+  };
+  return `
+    <g
+      class="realm-capital-art capital-stage-${stage}${selectedClass(selection, 'area', area.id)}"
+      data-realm-kind="area"
+      data-realm-id="${realmMapAttr(area.id)}"
+      tabindex="0"
+      role="button"
+      aria-label="${realmMapAttr(area.name + ' capital silhouette, ' + stage)}"
+    >
+      <ellipse class="capital-ground" cx="${x}" cy="${y + 6}" rx="16" ry="5"></ellipse>
+      ${buildings[stage] || buildings.thorp}
+      <path class="capital-banner" d="M${x + 9} ${y - 9} L${x + 9} ${y + 5} M${x + 9} ${y - 9} L${x + 15} ${y - 7} L${x + 9} ${y - 5}"></path>
+    </g>
+  `;
+}
+
+function mapModeButtons(activeMode) {
+  return REALM_MAP_MODES.map(mode => `
+    <button
+      class="mini-btn realm-mode-btn ${mode.id === activeMode ? 'active' : ''}"
+      type="button"
+      data-realm-mode="${realmMapAttr(mode.id)}"
+      aria-pressed="${mode.id === activeMode ? 'true' : 'false'}"
+    >${realmMapEscape(mode.label)}</button>
+  `).join('');
+}
+
+function mapStats(areas, roads, powers, pois) {
+  const visiblePois = pois.filter(poi => !poi.hidden || poi.reveal === 'revealed').length;
+  const threats = powers.filter(power => power.threat).length + areas.filter(area => /threat|raider|bandit/i.test((area.threatNotes || []).join(' '))).length;
+  return `
+    <div class="realm-map-stats">
+      <div><b>${areas.length}</b><span>Areas</span></div>
+      <div><b>${roads.length}</b><span>Routes</span></div>
+      <div><b>${powers.length}</b><span>Powers</span></div>
+      <div><b>${visiblePois}</b><span>Known POIs</span></div>
+      <div><b>${threats}</b><span>Threats</span></div>
+    </div>
+  `;
+}
+
+function renderRealmMapHtml({ state, stageKey, season, selection } = {}) {
+  const mode = getRealmMapMode(state?.mapMode || 'terrain');
+  const areas = getRealmMapAreas(state);
+  const roads = getRealmMapRoads();
+  const powers = getRealmMapLocalPowers();
+  const pois = getRealmMapPois(state);
+  const capital = areas.find(area => area.id === (state?.capitalAreaId || REALM_MAP_BLUEPRINT.capitalAreaId)) || areas[0];
+  const selectedArea = selection?.kind === 'area' ? areas.find(area => area.id === selection.id) : null;
+  const svg = `
+    <svg class="realm-map-svg season-${realmMapAttr(String(season || 'summer').toLowerCase())} mode-${realmMapAttr(mode.id)}" viewBox="${realmMapAttr(REALM_MAP_BLUEPRINT.viewBox)}" role="img" aria-label="Reach Valley realm map">
+      <defs>
+        <pattern id="realmMapPixelFog" width="4" height="4" patternUnits="userSpaceOnUse">
+          <rect width="4" height="4" fill="rgba(0,0,0,0)"></rect>
+          <rect x="0" y="0" width="2" height="2" fill="rgba(255,255,255,.08)"></rect>
+        </pattern>
+      </defs>
+      <rect class="realm-map-water" x="0" y="0" width="100" height="72"></rect>
+      <g class="realm-map-areas">${areas.map(area => areaPath(area, mode.id, selection)).join('')}</g>
+      <g class="realm-map-rivers">${REALM_MAP_BLUEPRINT.rivers.map(riverPath).join('')}</g>
+      <g class="realm-map-roads">${roads.map(route => routePath(route, selection)).join('')}</g>
+      ${capital ? capitalSettlementMarkup(capital, stageKey, selection) : ''}
+      <g class="realm-map-powers">${powers.map(power => localPowerMarker(power, selection)).join('')}</g>
+      <g class="realm-map-pois">${pois.map(poi => poiMarker(poi, selection)).join('')}</g>
+    </svg>
+  `;
+
+  return `
+    <div class="panel realm-map-panel primary-panel">
+      <h3><span class="panel-title">Realm Map</span></h3>
+      <div class="content">
+        <div class="realm-map-toolbar" aria-label="Realm map modes">${mapModeButtons(mode.id)}</div>
+        <div class="realm-map-frame" data-realm-map-mode="${realmMapAttr(mode.id)}">${svg}</div>
+        <div class="realm-map-legend" aria-label="Realm map legend">
+          <span><i class="legend-region"></i> Area</span>
+          <span><i class="legend-road"></i> Route</span>
+          <span><i class="legend-power"></i> Local power</span>
+          <span><i class="legend-poi"></i> POI</span>
+          <span><i class="legend-threat"></i> Threat</span>
+        </div>
+      </div>
+    </div>
+    <div class="panel realm-map-overview-panel">
+      <h3><span class="panel-title">Known Region</span></h3>
+      <div class="content">
+        <div class="storage-row"><span>Map</span><span>${realmMapEscape(REALM_MAP_BLUEPRINT.name)}</span></div>
+        <div class="storage-row"><span>Mode</span><span>${realmMapEscape(mode.label)}</span></div>
+        <div class="storage-row"><span>Capital Art</span><span>${realmMapEscape(getRealmMapStageKey(stageKey))}</span></div>
+        <div class="storage-row"><span>Selected Area</span><span>${selectedArea ? realmMapEscape(selectedArea.name) : 'None'}</span></div>
+        ${mapStats(areas, roads, powers, pois)}
+        <div class="realm-map-actions" aria-label="Planned realm actions">
+          <button class="mini-btn" type="button" disabled>Scout - planned</button>
+          <button class="mini-btn" type="button" disabled>Send Envoy - planned</button>
+          <button class="mini-btn" type="button" disabled>Trade - planned</button>
+          <button class="mini-btn" type="button" disabled>Patrol - planned</button>
+          <button class="mini-btn" type="button" disabled>Build Road - planned</button>
+        </div>
+        <div class="box-sub always-info">${realmMapEscape(mode.desc)}</div>
+      </div>
+    </div>
+  `;
+}
+
+
 // ---- registry.js ----
+
 
 
 
@@ -434,7 +1297,8 @@ const SYSTEM_MODULES = {
   trade: tradeSystem,
   religion: religionSystem,
   ui: uiSystem,
-  simulation: simulationSystem
+  simulation: simulationSystem,
+  realmMap: realmMapSystem
 };
 
 
@@ -930,6 +1794,9 @@ if (typeof window !== 'undefined') {
 
 
 
+
+
+
 (function(){
 'use strict';
 /*
@@ -973,6 +1840,7 @@ const FORTIFIED_STAGE={key:'fortifiedTown',label:'Fortified Town',focus:'Defense
 const game={time:0,year:1,month:6,day:1,calendarProgress:0,resources:{food:0,wood:0,stone:0,gold:0,faith:0},storage:{food:25,wood:20,stone:20,gold:120,faith:80},gather:{food:BALANCE.resourceClick.base,wood:BALANCE.resourceClick.base,stone:BALANCE.resourceClick.base},population:0,housing:0,happiness:100,fear:0,jobs:{idle:0,farmer:0,woodcutter:0,miner:0,builder:0,priest:0,guard:0,soldier:0,archer:0,scout:0,medic:0,sapper:0},buildings:{hut:0,house:0,workshop:0,granary:0,warehouse:0,lumberyard:0,quarry:0,farm:0,market:0,tavern:0,shrine:0,temple:0,barracks:0,armory:0,trainingGround:0,fortress:0,wall:0,watchtower:0},classes:{peasants:0,skilled:0,elites:0},fatigue:0,efficiency:1,policies:{labor:'balanced'},logs:['00:00 You have a few salvaged supplies. Build your first hut to attract settlers.'],crime:6,disorder:4,ages:{adults:0},divineBuffs:{divineProtection:0},rituals:{harvestRitual:0},threat:0,raidIncoming:false,currentRaid:null,injuries:0,veterans:0,patrols:0,devUnlockTabs:false,hasMarket:false,modifiers:{farmEfficiency:1,woodEfficiency:1,storageBonus:1,fallFarmBonus:0,winterFarmBonus:0,granarySpoilageReduction:0,marketStorageBonus:1,marketGold:.02,priestFaithBonus:0,soldierStrengthBonus:0,archerStrengthBonus:0,guardStrengthBonus:0,militaryTrainingBonus:0,defenseMultiplier:1,faithToGold:0,scoutingLevel:0,buildResourcePerBuilder:BALANCE.construction.baseResourcePerBuilder,buildParallelProjects:BALANCE.construction.baseParallelProjects,buildSpeedMultiplier:BALANCE.construction.baseSpeedMultiplier}};
 Object.assign(game,{nationName:'Reach',progression:{buildingsUnlocked:false,populationUnlocked:false},options:{autosave:true,tickSpeed:1000,compact:true,extendedInfo:false,guidance:false},timeControl:{paused:false,speed:1,allowedSpeeds:[.5,1,2,5]},raidStats:{victories:0,defeats:0,loot:0,buildingsDamaged:0},injuryQueue:[],raidAwakened:false,land:{base:100,bonus:0,conquered:0},society:{loyalty:70,obedience:45,education:0,health:75},world:{hostileFactions:0,selectedSector:null,target:null,sectors:{},currentConquest:null},identity:'balanced'});
 Object.assign(game,{workers:[],workerSeq:0});
+game.realmMap=hydrateRealmMapState(game.realmMap);
 Object.assign(game,{disasters:{active:{},cooldown:75,history:[]}});
 Object.assign(game.resources,{tools:0,influence:0,steel:0,knowledge:0,authority:0});
 Object.assign(game.storage,{tools:0,influence:0,steel:0,knowledge:0,authority:0});
@@ -1260,7 +2128,7 @@ game.advisorSeen={};
 Object.assign(game.divineBuffs,{blessCrops:0,calmPeople:0,inspireWorkers:0});
 Object.assign(game.rituals,{harvestRitual:0,warChant:0,purification:0});
 function earlyRaidConditionMet(){return buildingCount('barracks')>0||game.raidIncoming||(game.raidAwakened&&getThreatBreakdown().net>0)}
-const tabRequirements={Upgrades:{label:'Workshop',check:()=>buildingCount('workshop')>0},Deities:{label:'Village + Shrine',check:()=>progressionAtLeast('village')&&buildingCount('shrine')>0},Buildings:{label:'1 Builder',check:()=>game.jobs.builder>=1},Population:{label:'1 Villager',check:()=>game.population>=1},Military:{label:'Active raid threat or Barracks',check:()=>earlyRaidConditionMet()},Trade:{label:'Town + Market',check:()=>progressionAtLeast('smallTown')&&game.hasMarket},Achievements:{label:'More progression',check:()=>true}};
+const tabRequirements={Upgrades:{label:'Workshop',check:()=>buildingCount('workshop')>0},Deities:{label:'Village + Shrine',check:()=>progressionAtLeast('village')&&buildingCount('shrine')>0},Buildings:{label:'1 Builder',check:()=>game.jobs.builder>=1},Population:{label:'1 Villager',check:()=>game.population>=1},RealmMap:{label:'Small Village',check:()=>isRealmMapUnlocked()},Military:{label:'Active raid threat or Barracks',check:()=>earlyRaidConditionMet()},Trade:{label:'Town + Market',check:()=>progressionAtLeast('smallTown')&&game.hasMarket},Achievements:{label:'More progression',check:()=>true}};
 const LEGACY_PATHS=['trade','conquest','size'];
 const legacyBonusDefs={
 trade:{caravanDiscipline:{name:'Caravan Discipline',desc:'Caravans arrive faster every future run.'},trustedBrokers:{name:'Trusted Brokers',desc:'Trade prices and route value improve every future run.'},safeRoads:{name:'Safe Roads',desc:'Caravans and wealthy towns attract less danger.'}},
@@ -1306,6 +2174,7 @@ successionCrisis:{name:'Succession Crisis',duration:90,desc:'Late governance fra
 Object.assign(disasterDefs,{blight:{name:'Crop Blight',duration:50,desc:'A rare blight drags food back into focus even after farms are automated.',requires:()=>buildingCount('farm')>0||progressionAtLeast('village'),effects:{foodProd:-.32,happiness:-2},counter:'Counter with granaries, crop rotation upgrades, Harvest rituals, and food imports.',start:()=>{game.resources.food=Math.max(0,game.resources.food-Math.ceil(12+game.population*.18));}},quarryCollapse:{name:'Quarry Collapse',duration:60,desc:'Stone extraction drops and builders need stored material to keep projects moving.',requires:()=>buildingCount('quarry')>0,effects:{stoneProd:-.42,buildProd:-.08},counter:'Counter with multiple quarries, miners, public works, and stored stone.',start:()=>{game.resources.stone=Math.max(0,game.resources.stone-Math.ceil(12+buildingCount('quarry')*8));}},goldRush:{name:'Gold Rush',duration:55,desc:'A positive shock: traders flood in, but wealth raises social pressure.',requires:()=>game.hasMarket,effects:{goldProd:.55,happiness:3,crime:5},counter:'Use the windfall to rush construction, hire mercenaries, or open routes before crime catches up.',start:()=>{addResource('gold',Math.ceil(25+game.population*.04));game.trade.standing=clamp((game.trade.standing||50)+8,0,100);}},pilgrimage:{name:'Pilgrimage',duration:65,desc:'Pilgrims increase faith and migration while stressing food and housing.',requires:()=>buildingCount('shrine')>0||buildingCount('temple')>0,effects:{faithProd:.45,foodUse:.08,happiness:4},counter:'Keep food/housing ready or guide the crowd through priests and policies.',start:()=>{addResource('faith',25);game.popProgress=game.popProgress||{birth:0,migration:0,death:0};game.popProgress.migration+=1;}},refugeeWave:{name:'Refugee Wave',duration:70,desc:'Refugees arrive after distant wars, helping growth but pressuring shelter.',requires:()=>progressionAtLeast('hamlet'),effects:{foodUse:.12,happiness:-2},counter:'Counter with housing, farms, open migration planning, and extra builders.',start:()=>{const n=Math.max(2,Math.ceil(Math.sqrt(Math.max(1,game.population))));for(let i=0;i<n;i++)addAdultToJob(selectedHireJob(),'peasants');game.logs.unshift(eventStamp()+' Refugees arrived seeking shelter: '+n+' people.');}}});
 const tabs=Array.from(document.querySelectorAll('.tab'));
 let activeTab='Main',tabLockTimer=null;
+let realmMapSelection={kind:'area',id:'reachfold'};
 const renderScheduler=createRenderScheduler();
 function buildingCount(k){return game.buildings[k]||0}
 function spendableResource(k){return game.resources[k]||0}
@@ -1335,6 +2204,87 @@ function isFortifiedStage(){const base=baseProgressionStage();return ['smallTown
 function getProgressionStage(){return isFortifiedStage()?FORTIFIED_STAGE:baseProgressionStage()}
 function progressionRank(key){const all=['thorp','hamlet','village','mediumVillage','bigVillage','smallTown','mediumTown','bigTown','fortifiedTown','smallCity','mediumCity','bigCity','smallKingdom','mediumKingdom','largeKingdom'];const i=all.indexOf(key);return i<0?0:i}
 function progressionAtLeast(key){return progressionRank(getProgressionStage().key)>=progressionRank(key)||progressionRank(baseProgressionStage().key)>=progressionRank(key)}
+function isRealmMapUnlocked(){return progressionAtLeast('village')||game.devUnlockTabs===true}
+function ensureRealmMapState(){game.realmMap=hydrateRealmMapState(game.realmMap,{stageKey:getProgressionStage().key});return game.realmMap}
+function realmMapRow(label,value,kind=''){return'<div class="storage-row"><span>'+escapeHtml(label)+'</span><span class="'+kind+'">'+escapeHtml(value)+'</span></div>'}
+function realmMapList(title,items){return items&&items.length?'<div class="box-sub always-info"><b>'+escapeHtml(title)+':</b> '+items.map(escapeHtml).join(', ')+'</div>':''}
+function realmMapPlannedActions(actions=['Scout','Send Envoy','Trade','Patrol','Build Road']){return'<div class="controls realm-map-panel-actions">'+actions.map(label=>'<button class="mini-btn" type="button" disabled>'+escapeHtml(label)+' - planned</button>').join('')+'</div>'}
+function realmMapRevealText(reveal){return{revealed:'Revealed details',known:'Known terrain, incomplete local detail',rumored:'Rumored outline only',hidden:'Hidden'}[reveal]||'Unknown'}
+function openRealmMapTab(){setActiveTab('RealmMap');switchTab('RealmMap')}
+function realmMapAreaInspector(area){
+  const routes=getRealmMapAreaRoutes(area.id),powers=getRealmMapAreaLocalPowers(area.id),pois=getRealmMapAreaPois(area.id,game.realmMap),control=getRealmMapControlLabel(area.control);
+  const routeNames=routes.map(r=>r.name),powerNames=powers.map(p=>p.name),poiNames=pois.filter(p=>!p.hidden||p.reveal==='revealed').map(p=>p.name);
+  let html=realmMapRow('Province',area.provinceName)+realmMapRow('Terrain',area.terrain)+realmMapRow('Known Status',realmMapRevealText(area.reveal),area.reveal==='rumored'?'gold':area.reveal==='revealed'?'good':'')+realmMapRow('Control',control)+realmMapRow('Roads / Routes',routeNames.length?routeNames.join(', '):'None known')+realmMapRow('Local Powers',String(powers.length))+realmMapRow('Known POIs',String(poiNames.length));
+  html+='<div class="rule"></div>'+realmMapList('Threat notes',area.threatNotes)+realmMapList('Opportunity notes',area.opportunityNotes);
+  html+='<div class="rule"></div>'+realmMapRow('Claims Hook',(area.futureHooks?.claims||[]).join(', ')||'None')+realmMapRow('Culture Hook',area.futureHooks?.culture||'Unassigned')+realmMapRow('Faith Hook',area.futureHooks?.faith||'Unassigned')+realmMapRow('Unrest Hook',String(area.futureHooks?.unrest??0))+realmMapRow('Prosperity Hook',String(area.futureHooks?.prosperity??0))+realmMapRow('Devastation Hook',String(area.futureHooks?.devastation??0))+realmMapRow('Occupation Hook',area.futureHooks?.occupation||'None');
+  if(area.reveal==='rumored')html+='<div class="box-sub always-info">Rumored areas intentionally withhold details until future scouting, travel, or contact systems reveal more.</div>';
+  html+='<div class="rule"></div>'+realmMapPlannedActions(['Scout','Send Envoy','Patrol','Build Road','Negotiate']);
+  return html;
+}
+function realmMapPowerInspector(power){
+  const area=getRealmMapArea(game.realmMap,power.areaId),traits=(power.traits||[]).join(', '),hooks=(power.futureHooks||[]).join(', ');
+  let html=realmMapRow('Type',power.type)+realmMapRow('Area',area?.name||power.areaId)+realmMapRow('Stance',power.stance,power.stance==='hostile'?'bad':power.stance==='open'?'good':'gold')+realmMapRow('Traits',traits||'None recorded')+realmMapRow('Relationship',power.influence?'Reach '+(power.influence.reach??0)+' / local '+(power.influence.local??0):'Unmeasured')+realmMapRow('Agenda',power.agenda||'Unknown')+realmMapRow('Depth',power.depth||'shallow')+realmMapRow('Future Hooks',hooks||'leaders, houses, grievances, diplomacy');
+  html+='<div class="rule"></div>'+realmMapPlannedActions(power.threat?['Scout','Patrol','Threaten','Negotiate','Demand Tribute']:['Send Envoy','Trade','Aid','Negotiate','Demand Tribute']);
+  return html;
+}
+function realmMapPoiInspector(poi){
+  const area=getRealmMapArea(game.realmMap,poi.areaId),obscured=poi.hidden&&poi.reveal!=='revealed';
+  if(obscured){
+    return realmMapRow('Area',area?.name||poi.areaId)+realmMapRow('Known Status','Rumored hidden site','gold')+'<div class="box-sub always-info">Scouting, travel, or contact can reveal whether this rumor is a threat, opportunity, or false report later.</div><div class="rule"></div>'+realmMapPlannedActions(['Scout','Patrol']);
+  }
+  let html=realmMapRow('Type',poi.type)+realmMapRow('Area',area?.name||poi.areaId)+realmMapRow('Status',poi.status)+realmMapRow('Reward / Value',poi.reward)+realmMapRow('Risk',poi.risk)+realmMapRow('Strategic Value',poi.strategicValue)+realmMapRow('Future Ownership',poi.futureOwnable?'Future-ownable / controllable':'Inspectable only for now')+realmMapRow('Future Hooks',(poi.futureHooks||[]).join(', ')||'None');
+  html+='<div class="rule"></div>'+realmMapPlannedActions(['Scout','Aid','Patrol','Restore','Grant']);
+  return html;
+}
+function realmMapRouteInspector(route){
+  const from=getRealmMapArea(game.realmMap,route.from),to=getRealmMapArea(game.realmMap,route.to),risk=route.safety>=66?'good':route.safety>=45?'gold':'bad';
+  let html=realmMapRow('Type',route.type)+realmMapRow('Connects',(from?.name||route.from)+' to '+(to?.name||route.to))+realmMapRow('Status',route.status)+realmMapRow('Safety',String(route.safety)+'%',risk)+realmMapRow('Trade Hook','Future route value, safety, disruption, and patrol target')+realmMapRow('Warfront Hook','Future supply and movement pressure, not tactical unit movement');
+  html+='<div class="rule"></div>'+realmMapPlannedActions(['Scout','Patrol','Build Road','Trade']);
+  return html;
+}
+function showRealmMapObject(kind,id){
+  ensureRealmMapState();
+  realmMapSelection={kind,id};
+  if(activeTab==='RealmMap')renderRealmMapTab();
+  if(kind==='area'){const area=getRealmMapArea(game.realmMap,id);if(area)return openInspector(area.name,realmMapAreaInspector(area),'Realm Map')}
+  if(kind==='power'){const power=getRealmMapLocalPower(id);if(power)return openInspector(power.name,realmMapPowerInspector(power),'Local Power')}
+  if(kind==='poi'){const poi=getRealmMapPoi(game.realmMap,id);if(poi)return openInspector(poi.hidden&&poi.reveal!=='revealed'?'Rumored Site':poi.name,realmMapPoiInspector(poi),'Point of Interest')}
+  if(kind==='route'){const route=getRealmMapRoute(id);if(route)return openInspector(route.name,realmMapRouteInspector(route),'Route')}
+}
+function bindRealmMapInteractions(root=document){
+  root.querySelectorAll('[data-realm-kind][data-realm-id]').forEach(el=>{
+    if(el.dataset.realmBound)return;
+    el.dataset.realmBound='1';
+    el.addEventListener('click',e=>{e.stopPropagation();showRealmMapObject(el.dataset.realmKind,el.dataset.realmId)});
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showRealmMapObject(el.dataset.realmKind,el.dataset.realmId)}});
+  });
+  root.querySelectorAll('[data-realm-mode]').forEach(btn=>{
+    btn.onclick=e=>{
+      e.stopPropagation();
+      const mode=REALM_MAP_MODES.find(m=>m.id===btn.dataset.realmMode);
+      if(!mode)return;
+      ensureRealmMapState().mapMode=mode.id;
+      renderRealmMapTab();
+      saveGame(false);
+    };
+  });
+}
+function renderRealmMapTab(){
+  activeTab='RealmMap';
+  ensureRealmMapState();
+  $('mainArea').classList.remove('population-mode','buildings-mode','masonry-mode','main-one-screen','dashboard-main');
+  $('mainArea').classList.add('realm-map-mode');
+  const stage=getProgressionStage(),counts=getRealmMapCounts(game.realmMap),snapshot=exportRealmMapSnapshot(game.realmMap);
+  $('mainArea').innerHTML=renderRealmMapHtml({state:game.realmMap,stageKey:stage.key,season:currentSeason(),selection:realmMapSelection})+
+    '<div class="panel realm-map-hooks-panel"><h3><span class="panel-title">Framework Hooks</span></h3><div class="content">'+
+    realmMapRow('Save Schema','Realm Map v'+snapshot.version)+
+    realmMapRow('Reveal State',counts.revealed+' revealed / '+counts.known+' known / '+counts.rumored+' rumored')+
+    realmMapRow('Future Modes',REALM_MAP_FUTURE_MODES.join(', '))+
+    '<div class="box-sub always-info">This slice stores map IDs, reveal, control, sovereignty layers, routes, powers, POIs, and future event targets. Existing simulation systems remain authoritative.</div>'+
+    '</div></div>';
+  bindRealmMapInteractions($('mainArea'));
+  applyGameUiPass($('mainArea')||document);
+}
 function getStageBalance(){return getProgressionStage()}
 function getSettlementAge(){return getProgressionStage().label}
 function settlementTitle(){const stage=getProgressionStage();return stage?.label||'Thorp'}
@@ -1721,8 +2671,8 @@ function isTabUnlocked(name){if(name==='Main'||game.devUnlockTabs)return true;if
 function showLockedBanner(req){const b=$('tabLockBanner');if(!b)return;b.setAttribute('role','status');b.setAttribute('aria-live','polite');b.textContent='LOCKED: You require '+req+' to unlock this.';b.classList.add('show');if(tabLockTimer)clearTimeout(tabLockTimer);tabLockTimer=setTimeout(()=>b.classList.remove('show'),5000)}
 function updateTabStates(){tabs.forEach(tab=>{const n=tab.dataset.tab||tab.textContent.trim();tab.classList.toggle('locked',!isTabUnlocked(n))})}
 function ensureActiveTabAllowed(){if(activeTab==='Main'||isTabUnlocked(activeTab))return false;activeTab='Main';setActiveTab('Main');if($('mainArea'))$('mainArea').innerHTML=defaultMainAreaHtml;bindMainAreaEvents();return true}
-function switchTab(name){if(!isTabUnlocked(name))return showLockedBanner(tabRequirements[name]?.label||'progression');activeTab=name;$('tabLockBanner')?.classList.remove('show');$('mainArea').classList.remove('population-mode','buildings-mode','masonry-mode','main-one-screen','dashboard-main');if(name==='Main')renderMainArea();else if(name==='Population')renderPopulationTab();else if(name==='Buildings')renderBuildingsTab();else if(name==='Upgrades')renderUpgradesTab();else if(name==='Military')renderMilitaryTab();else if(name==='Trade')renderTradeTab();else if(name==='Deities')renderDeityTab();else $('mainArea').innerHTML='<div class="panel"><div class="content">Not implemented</div></div>'}
-function renderMainArea(){activeTab='Main';$('mainArea').classList.remove('population-mode','buildings-mode','masonry-mode');$('mainArea').classList.add('main-one-screen','dashboard-main');$('mainArea').innerHTML=defaultMainAreaHtml;refreshAll();makeMainPanelsCompact();bindMainAreaEvents()}
+function switchTab(name){if(!isTabUnlocked(name))return showLockedBanner(tabRequirements[name]?.label||'progression');activeTab=name;$('tabLockBanner')?.classList.remove('show');$('mainArea').classList.remove('population-mode','buildings-mode','masonry-mode','main-one-screen','dashboard-main','realm-map-mode');if(name==='Main')renderMainArea();else if(name==='Population')renderPopulationTab();else if(name==='Buildings')renderBuildingsTab();else if(name==='Upgrades')renderUpgradesTab();else if(name==='RealmMap')renderRealmMapTab();else if(name==='Military')renderMilitaryTab();else if(name==='Trade')renderTradeTab();else if(name==='Deities')renderDeityTab();else $('mainArea').innerHTML='<div class="panel"><div class="content">Not implemented</div></div>'}
+function renderMainArea(){activeTab='Main';$('mainArea').classList.remove('population-mode','buildings-mode','masonry-mode','realm-map-mode');$('mainArea').classList.add('main-one-screen','dashboard-main');$('mainArea').innerHTML=defaultMainAreaHtml;refreshAll();makeMainPanelsCompact();bindMainAreaEvents()}
 function getClickYield(type){const bonus={food:buildingCount('granary'),wood:buildingCount('lumberyard'),stone:buildingCount('quarry')}[type]||0;return(game.gather[type]||BALANCE.resourceClick.base)+bonus*BALANCE.resourceClick.buildingBonus+(game.modifiers.clickYieldBonus||0)}
 function projectPaidTotal(p){return Object.entries(p.cost||{}).reduce((a,[r,c])=>a+Math.min(c,(p.paid||{})[r]||0),0)}
 function projectCostTotal(p){return Object.values(p.cost||{}).reduce((a,v)=>a+v,0)}
@@ -1808,7 +2758,7 @@ function applyExtendedInfo(){document.body.classList.toggle('extended-info',!!ga
 function applyDisplayOptions(){applyCompactUI();applyExtendedInfo();document.body.classList.toggle('guidance-off',game.options.guidance===false)}
 function saveGame(manual=true){try{localStorage.setItem(SAVE_KEY,serializeGame());if(manual){game.logs.unshift(eventStamp()+' Game saved.');refreshAll()}}catch(err){game.logs.unshift(eventStamp()+' Save failed: '+err.message);renderEvents()}}
 function restoreUpgradeState(saved){Object.entries(saved||{}).forEach(([k,v])=>{if(upgrades[k]){if('purchased'in v)upgrades[k].purchased=!!v.purchased;if('level'in v)upgrades[k].level=Number(v.level)||0}})}
-function loadGame(silent=false,text){try{const raw=text||localStorage.getItem(SAVE_KEY);if(!raw){if(!silent){game.logs.unshift(eventStamp()+' No saved game found.');renderEvents()}return false}const data=JSON.parse(raw);deepMerge(game,data.game||{});game.options=Object.assign({autosave:true,tickSpeed:1000,compact:true,extendedInfo:false,guidance:false},game.options||{});ensureTimeControl();game.policies=Object.assign({focus:'balanced',growth:'balanced',birthPolicy:'normal',labor:'balanced',workAge:'onlyAdults',migration:'controlled',religion:'neutral'},game.policies||{});game.land=Object.assign({base:100,bonus:0,conquered:0},game.land||{});if(game.land.base<100)game.land.base=100;game.trade=Object.assign({routes:{},deals:0,caravanTimer:45,lastEvent:'No caravans yet.',standing:50,tariff:'balanced'},game.trade||{});game.trade.routes=Object.assign(Object.fromEntries(Object.keys(tradeRouteDefs).map(k=>[k,false])),game.trade.routes||{});game.disasters=Object.assign({active:{},cooldown:75,history:[]},game.disasters||{});game.disasters.active=Object.assign({},game.disasters.active||{});game.advisorSeen=Object.assign({},game.advisorSeen||{});game.jobAssignStep=Object.assign({global:'1'},game.jobAssignStep||{});game.jobAssignAge=game.jobAssignAge||'adults';game.buildQueue=Array.isArray(game.buildQueue)?game.buildQueue:[];game.ui=Object.assign({collapsed:{buildings:{},upgrades:{},population:{}}},game.ui||{});ensureUiState();game.modifiers=Object.assign({buildResourcePerBuilder:BALANCE.construction.baseResourcePerBuilder,buildParallelProjects:BALANCE.construction.baseParallelProjects,buildSpeedMultiplier:BALANCE.construction.baseSpeedMultiplier},game.modifiers||{});game.gather.food=BALANCE.resourceClick.base;game.gather.wood=BALANCE.resourceClick.base;game.gather.stone=BALANCE.resourceClick.base;if(!Object.prototype.hasOwnProperty.call(game.jobs,'sapper'))game.jobs.sapper=0;if(!Object.prototype.hasOwnProperty.call(game.jobs,'grunt'))game.jobs.grunt=0;game.devUnlockTabs=false;game.progression=Object.assign({buildingsUnlocked:false,populationUnlocked:false},game.progression||{});restoreUpgradeState(data.upgrades);if((game.injuries||0)>0&&(!game.injuryQueue||!game.injuryQueue.length))game.injuryQueue=[{count:game.injuries,timer:45}];syncPopulationAccounting();ensureBreakthroughState();initWorldMap();applyBuildingEffects();rebalanceWorkforce();applyDisplayOptions();applyTheme();updateBrandTitle();renderTimeControls();if(!silent)game.logs.unshift(eventStamp()+' Game loaded.');refreshAll();if(activeTab==='Main')bindMainAreaEvents();return true}catch(err){game.logs.unshift(eventStamp()+' Load failed: '+err.message);renderEvents();return false}}
+function loadGame(silent=false,text){try{const raw=text||localStorage.getItem(SAVE_KEY);if(!raw){if(!silent){game.logs.unshift(eventStamp()+' No saved game found.');renderEvents()}return false}const data=JSON.parse(raw);deepMerge(game,data.game||{});game.options=Object.assign({autosave:true,tickSpeed:1000,compact:true,extendedInfo:false,guidance:false},game.options||{});ensureTimeControl();game.realmMap=hydrateRealmMapState(game.realmMap,{stageKey:getProgressionStage().key});game.policies=Object.assign({focus:'balanced',growth:'balanced',birthPolicy:'normal',labor:'balanced',workAge:'onlyAdults',migration:'controlled',religion:'neutral'},game.policies||{});game.land=Object.assign({base:100,bonus:0,conquered:0},game.land||{});if(game.land.base<100)game.land.base=100;game.trade=Object.assign({routes:{},deals:0,caravanTimer:45,lastEvent:'No caravans yet.',standing:50,tariff:'balanced'},game.trade||{});game.trade.routes=Object.assign(Object.fromEntries(Object.keys(tradeRouteDefs).map(k=>[k,false])),game.trade.routes||{});game.disasters=Object.assign({active:{},cooldown:75,history:[]},game.disasters||{});game.disasters.active=Object.assign({},game.disasters.active||{});game.advisorSeen=Object.assign({},game.advisorSeen||{});game.jobAssignStep=Object.assign({global:'1'},game.jobAssignStep||{});game.jobAssignAge=game.jobAssignAge||'adults';game.buildQueue=Array.isArray(game.buildQueue)?game.buildQueue:[];game.ui=Object.assign({collapsed:{buildings:{},upgrades:{},population:{}}},game.ui||{});ensureUiState();game.modifiers=Object.assign({buildResourcePerBuilder:BALANCE.construction.baseResourcePerBuilder,buildParallelProjects:BALANCE.construction.baseParallelProjects,buildSpeedMultiplier:BALANCE.construction.baseSpeedMultiplier},game.modifiers||{});game.gather.food=BALANCE.resourceClick.base;game.gather.wood=BALANCE.resourceClick.base;game.gather.stone=BALANCE.resourceClick.base;if(!Object.prototype.hasOwnProperty.call(game.jobs,'sapper'))game.jobs.sapper=0;if(!Object.prototype.hasOwnProperty.call(game.jobs,'grunt'))game.jobs.grunt=0;game.devUnlockTabs=false;game.progression=Object.assign({buildingsUnlocked:false,populationUnlocked:false},game.progression||{});restoreUpgradeState(data.upgrades);if((game.injuries||0)>0&&(!game.injuryQueue||!game.injuryQueue.length))game.injuryQueue=[{count:game.injuries,timer:45}];syncPopulationAccounting();ensureBreakthroughState();initWorldMap();applyBuildingEffects();rebalanceWorkforce();applyDisplayOptions();applyTheme();updateBrandTitle();renderTimeControls();if(!silent)game.logs.unshift(eventStamp()+' Game loaded.');refreshAll();if(activeTab==='Main')bindMainAreaEvents();return true}catch(err){game.logs.unshift(eventStamp()+' Load failed: '+err.message);renderEvents();return false}}
 const loadGameLegacyBase=loadGame;
 loadGame=function(silent=false,text){const ok=loadGameLegacyBase(silent,text);if(ok){ensureLegacyState();mergeLegacyBonusesFromArchive();saveLegacyArchive();refreshAll()}return ok}
 function exportSave(){const data=serializeGame();showModal('Export Save','<div class="box-sub">Copy this save text to keep a backup or move it to another browser.</div><textarea class="modal-textarea" readonly>'+data.replace(/</g,'&lt;')+'</textarea>')}
@@ -2070,7 +3020,7 @@ renderPopulationTab=function(){return earlyFocusActive()?renderEarlyPopulationTa
 const renderOverviewEarlyBase=renderOverview;
 renderOverview=function(){renderOverviewEarlyBase();const boxes=document.querySelectorAll('.overview .box');if(boxes[3])boxes[3].style.display=earlyFocusActive()?'none':''}
 const updateTabStatesEarlyBase=updateTabStates;
-updateTabStates=function(){updateTabStatesEarlyBase();tabs.forEach(tab=>{const n=tab.dataset.tab||tab.textContent.trim(),future=!['Main','Population','Buildings'].includes(n);tab.style.display=earlyFocusActive()&&!isTabUnlocked(n)&&future?'none':''})}
+updateTabStates=function(){updateTabStatesEarlyBase();tabs.forEach(tab=>{const n=tab.dataset.tab||tab.textContent.trim(),future=!['Main','RealmMap','Population','Buildings'].includes(n);tab.style.display=earlyFocusActive()&&!isTabUnlocked(n)&&future?'none':''})}
 function crestForStage(key){return{thorp:'?',hamlet:'¦',village:'?',mediumVillage:'?',bigVillage:'?',smallTown:'?',mediumTown:'?',bigTown:'?',fortifiedTown:'?',smallCity:'?',mediumCity:'?',bigCity:'?',smallKingdom:'?',mediumKingdom:'?',largeKingdom:'?'}[key]||'?'}
 function eraAssetKey(key){
   if(key==='largeKingdom')return'empire';
@@ -2238,8 +3188,9 @@ function renderGrowthGuidance(){
 function renderWorldOverviewPanel(){
   const el=$('worldOverviewContent');
   if(!el)return;
-  const season=currentSeason(),sm=seasonModifiers(),foodNet=getJobProduction().food-getFoodConsumption()-getFoodSpoilage(),path=seasonArtPath();
-  el.innerHTML='<button class="world-scene season-'+season.toLowerCase()+' era-art-'+seasonArtEraKey()+'" type="button" data-detail-key="season" aria-label="Open season details" style="--season-art:url(&quot;'+path+'&quot;)"><div class="world-scene-content"><div class="world-kicker">Season</div><div class="world-season">'+season+'</div><div class="world-meta"><span>Year '+game.year+'</span><span>Month '+game.month+'</span><span>Day '+game.day+'</span></div></div></button><div class="storage-row"><span>'+clickableLabel('Season Effect','season')+'</span><span class="'+(sm.production<0||sm.foodUse>0?'gold':'good')+'">'+seasonEffectDashboardText(sm)+'</span></div><div class="storage-row"><span>'+clickableLabel('Food Trend','stat:foodNet')+'</span><span class="'+(foodNet<0?'bad':foodNet>.05?'good':'muted')+'">'+foodTrendText(foodNet)+'</span></div>';
+  const season=currentSeason(),sm=seasonModifiers(),foodNet=getJobProduction().food-getFoodConsumption()-getFoodSpoilage(),path=seasonArtPath(),mapUnlocked=isRealmMapUnlocked(),counts=getRealmMapCounts(ensureRealmMapState());
+  el.innerHTML='<button class="world-scene season-'+season.toLowerCase()+' era-art-'+seasonArtEraKey()+'" type="button" data-detail-key="season" aria-label="Open season details" style="--season-art:url(&quot;'+path+'&quot;)"><div class="world-scene-content"><div class="world-kicker">Season</div><div class="world-season">'+season+'</div><div class="world-meta"><span>Year '+game.year+'</span><span>Month '+game.month+'</span><span>Day '+game.day+'</span></div></div></button><div class="storage-row"><span>'+clickableLabel('Season Effect','season')+'</span><span class="'+(sm.production<0||sm.foodUse>0?'gold':'good')+'">'+seasonEffectDashboardText(sm)+'</span></div><div class="storage-row"><span>'+clickableLabel('Food Trend','stat:foodNet')+'</span><span class="'+(foodNet<0?'bad':foodNet>.05?'good':'muted')+'">'+foodTrendText(foodNet)+'</span></div><div class="storage-row realm-map-dashboard-row"><span>Realm Map</span><span><button class="mini-btn '+(mapUnlocked?'save':'')+'" id="openRealmMapBtn" '+(mapUnlocked?'':'disabled')+'>'+(mapUnlocked?'Open':'Small Village')+'</button></span></div><div class="box-sub always-info realm-map-dashboard-note">'+counts.areas+' nearby areas, '+counts.roads+' routes, '+counts.localPowers+' local powers, '+counts.pointsOfInterest+' points of interest.</div>';
+  if($('openRealmMapBtn'))$('openRealmMapBtn').onclick=openRealmMapTab;
   bindDashboardDetails(el);
 }
 function showSeasonDetails(){
@@ -2391,7 +3342,7 @@ function processDissentFactions(){if(game.population<20||game.time%15!==0)return
 function getFatigueDelta(){if(game.population<25)return -game.fatigue;const housingRelief=buildingCount('house')*.006,tavernRelief=buildingCount('tavern')*.01;return .05*(game.modifiers.fatigueReduction||1)-.02-housingRelief-tavernRelief}
 function advisorEvent(key,msg,condition){game.advisorSeen=game.advisorSeen||{};if(game.advisorSeen[key]||!condition)return;game.advisorSeen[key]=true;game.logs.unshift(eventStamp()+' Advisor: '+msg)}
 function processAdvisorEvents(){if(game.options.guidance===false)return;advisorEvent('thorp_start','Start by securing food and shelter. Mini goals help the thorp reach Hamlet safely.',game.population>=1);advisorEvent('first_winter','Winter is the first survival test. Keep food reserves above five per person or shift more workers to food.',game.year===1&&currentSeason()==='Winter');advisorEvent('hamlet_50','Hamlet reached. Workshop and housing pressure now matter more than raw clicking.',game.population>=50);advisorEvent('village_101','Small Village reached. Labor specialization, farms, and storage begin to define growth.',game.population>=101);advisorEvent('medium_village_500','Medium Village reached. Light social pressure starts soon; policies and health now matter more.',game.population>=500);advisorEvent('big_village_1500','Big Village reached. Prepare market infrastructure before the Town era wakes up crime and gold pressure.',game.population>=1500);advisorEvent('town_market','Town systems are awake: food should fade into the background unless disaster strikes.',progressionAtLeast('smallTown')&&game.hasMarket);advisorEvent('first_trade_route','First trade route opened. Gold can now fund building rushes, mercenaries, and disaster choices.',Object.values(game.trade?.routes||{}).some(Boolean));advisorEvent('first_disaster','Disasters are active problems, not just penalties. Use the response buttons or build counters.',activeDisasterEntries().length>0);advisorEvent('raid_awake','Your success is visible now. Named factions can raid, steal resources, or seize land.',game.raidAwakened);advisorEvent('fortified_ready','Fortified Town reached. Defense, scouts, and unit matchups now matter more than raw resources.',progressionAtLeast('fortifiedTown'));advisorEvent('conquest_ready','City expansion uses the world map: scout targets, then start conquest for land and production boosts.',progressionAtLeast('smallCity'));advisorEvent('first_conquest_win','First conquest secured. Each held area boosts production, but raids can steal territory back.',ownedConquestCells().length>0);advisorEvent('religion_ready','Governance and religion are late complexity systems. Choose laws carefully because faith is soft control.',progressionAtLeast('smallKingdom')||buildingCount('temple')>0)}
-function gameTick(){syncPopulationAccounting();game.time++;processDisasters();updateThreat();updateTrade();game.calendarProgress+=DAYS_PER_SECOND;while(game.calendarProgress>=1){game.calendarProgress-=1;advanceCalendarDay()}Object.keys(game.edicts).forEach(k=>{if(game.edicts[k]>0)game.edicts[k]--});Object.keys(game.divineBuffs).forEach(k=>{if(game.divineBuffs[k]>0)game.divineBuffs[k]--});Object.keys(game.rituals).forEach(k=>{if(game.rituals[k]>0)game.rituals[k]--});updateReligion();processPopulationChange();processAging();processInjuries();checkProgressionBreakthrough();processAdvisorEvents();game.fatigue=clamp(game.fatigue+getFatigueDelta(),0,100);processSocialPressure();processDissentFactions();syncPopulationAccounting();applyBuildingEffects();rebalanceWorkforce();ensureBuilderStaffing();const p=getJobProduction();addResource('food',p.food-getFoodConsumption()-getFoodSpoilage());addResource('wood',p.wood);addResource('stone',p.stone);addResource('faith',p.faith);addResource('gold',getTradeGoldIncome());unlockedProgressionResources().forEach(r=>addResource(r,getProgressionResourceIncome(r)));processBuildQueue();if(game.time%20===0&&game.options.autosave)saveGame(false);syncPopulationAccounting();rebalanceWorkforce();ensureBuilderStaffing();updateAchievements();if(ensureActiveTabAllowed()){refreshAll();return}const dropdown=isDropdownActive(),plan=renderScheduler({activeTab,time:game.time,dropdownActive:dropdown});if(!dropdown&&plan.fullTab){if(activeTab==='Buildings')renderBuildingsTab();else if(activeTab==='Population')renderPopulationTab();else if(activeTab==='Deities')renderDeityTab();else if(activeTab==='Military')renderMilitaryTab();else if(activeTab==='Upgrades')renderUpgradesTab();else if(activeTab==='Trade')renderTradeTab();else if(activeTab==='Achievements')renderAchievementsTab();else if(activeTab==='Main')refreshAll()}renderResources();if(!dropdown)renderOverview();renderStorage();renderEvents();renderSeason();renderSettlementSummary();renderEffects();renderThreat();updateTabStates()}
+function gameTick(){syncPopulationAccounting();game.time++;processDisasters();updateThreat();updateTrade();game.calendarProgress+=DAYS_PER_SECOND;while(game.calendarProgress>=1){game.calendarProgress-=1;advanceCalendarDay()}Object.keys(game.edicts).forEach(k=>{if(game.edicts[k]>0)game.edicts[k]--});Object.keys(game.divineBuffs).forEach(k=>{if(game.divineBuffs[k]>0)game.divineBuffs[k]--});Object.keys(game.rituals).forEach(k=>{if(game.rituals[k]>0)game.rituals[k]--});updateReligion();processPopulationChange();processAging();processInjuries();checkProgressionBreakthrough();processAdvisorEvents();game.fatigue=clamp(game.fatigue+getFatigueDelta(),0,100);processSocialPressure();processDissentFactions();syncPopulationAccounting();applyBuildingEffects();rebalanceWorkforce();ensureBuilderStaffing();const p=getJobProduction();addResource('food',p.food-getFoodConsumption()-getFoodSpoilage());addResource('wood',p.wood);addResource('stone',p.stone);addResource('faith',p.faith);addResource('gold',getTradeGoldIncome());unlockedProgressionResources().forEach(r=>addResource(r,getProgressionResourceIncome(r)));processBuildQueue();if(game.time%20===0&&game.options.autosave)saveGame(false);syncPopulationAccounting();rebalanceWorkforce();ensureBuilderStaffing();updateAchievements();if(ensureActiveTabAllowed()){refreshAll();return}const dropdown=isDropdownActive(),plan=renderScheduler({activeTab,time:game.time,dropdownActive:dropdown});if(!dropdown&&plan.fullTab){if(activeTab==='Buildings')renderBuildingsTab();else if(activeTab==='Population')renderPopulationTab();else if(activeTab==='Deities')renderDeityTab();else if(activeTab==='Military')renderMilitaryTab();else if(activeTab==='Upgrades')renderUpgradesTab();else if(activeTab==='Trade')renderTradeTab();else if(activeTab==='RealmMap')renderRealmMapTab();else if(activeTab==='Achievements')renderAchievementsTab();else if(activeTab==='Main')refreshAll()}renderResources();if(!dropdown)renderOverview();renderStorage();renderEvents();renderSeason();renderSettlementSummary();renderEffects();renderThreat();updateTabStates()}
 window.WOODSTOCK_SYSTEMS=SYSTEM_MODULES;
 window.WOODSTOCK_RUN_PACING_TEST=()=>createPacingHarness({game,tick:gameTick,snapshot:()=>makePacingSnapshot(game,{getProgressionStage,getPopulationMetrics,getJobProduction,getFoodConsumption}),prepareMilestone:(target)=>{if(game.population<target&&game.resources.food<target*2)game.resources.food=target*2}}).run();
 const gameTickLegacyBase=gameTick;

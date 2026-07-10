@@ -6,6 +6,7 @@ import { tradeSystem } from './trade.js';
 import { religionSystem } from './religion.js';
 import { uiSystem } from './ui.js';
 import { simulationSystem } from './simulation.js';
+import { realmMapSystem } from './realmMapData.js';
 
 export const SYSTEM_MODULES = {
   state: stateSystem,
@@ -15,5 +16,6 @@ export const SYSTEM_MODULES = {
   trade: tradeSystem,
   religion: religionSystem,
   ui: uiSystem,
-  simulation: simulationSystem
+  simulation: simulationSystem,
+  realmMap: realmMapSystem
 };
